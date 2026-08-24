@@ -1,0 +1,6 @@
+PyQt6>=6.4.0
+PyQt6-WebEngine>=6.4.0
+ephem>=4.1
+folium>=0.14.0
+timezonefinder>=6.0
+reportlab>=4.0
