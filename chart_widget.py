@@ -1,10 +1,11 @@
 import math
-from PyQt6.QtWidgets import QWidget
+
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QPainter, QPen, QColor, QFont
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+from PyQt6.QtWidgets import QWidget
 
 from calculator import (
-    ZODIAC_SIGNS, SIGN_SYMBOLS, PLANET_SYMBOLS, PLANET_NAMES, get_sign_and_degree
+    PLANET_NAMES, PLANET_SYMBOLS, SIGN_SYMBOLS, ZODIAC_SIGNS, get_sign_and_degree
 )
 
 
@@ -20,12 +21,21 @@ class ChartWidget(QWidget):
         self.person_time = ""
         self.person_place = ""
         self.dark_mode = True
-        self.setMinimumSize(400, 400)
+        self.setMinimumSize(420, 420)
 
-    def set_data(self, planets, ascendant, houses, person_name="", person_date="", person_time="", person_place=""):
-        self.planets = planets
-        self.ascendant = ascendant
-        self.houses = houses
+    def set_data(
+        self,
+        planets,
+        ascendant,
+        houses,
+        person_name="",
+        person_date="",
+        person_time="",
+        person_place="",
+    ):
+        self.planets = dict(planets) if planets else {}
+        self.ascendant = float(ascendant) % 360.0
+        self.houses = list(houses) if houses else []
         self.person_name = person_name
         self.person_date = person_date
         self.person_time = person_time
@@ -34,7 +44,7 @@ class ChartWidget(QWidget):
         self.update()
 
     def set_dark_mode(self, dark_mode):
-        self.dark_mode = dark_mode
+        self.dark_mode = bool(dark_mode)
         self.update()
 
     def calculate_aspects(self):
@@ -45,7 +55,7 @@ class ChartWidget(QWidget):
             (60, "Sextil", QColor(186, 85, 211)),
             (90, "Cuadratura", QColor(255, 140, 0)),
             (120, "Trígono", QColor(50, 205, 50)),
-            (180, "Oposición", QColor(220, 20, 60))
+            (180, "Oposición", QColor(220, 20, 60)),
         ]
 
         names = list(self.planets.keys())
@@ -54,13 +64,43 @@ class ChartWidget(QWidget):
                 p1 = self.planets[names[i]]
                 p2 = self.planets[names[j]]
                 diff = abs(p1 - p2)
-                if diff > 180:
-                    diff = 360 - diff
+                if diff > 180.0:
+                    diff = 360.0 - diff
 
-                for angle, name, color in aspect_types:
+                for angle, aspect_name, color in aspect_types:
                     if abs(diff - angle) <= orb:
-                        self.aspects.append((names[i], names[j], angle, name, color))
+                        self.aspects.append((names[i], names[j], angle, aspect_name, color))
                         break
+
+    def _angular_diff(self, a, b):
+        diff = abs((a - b) % 360.0)
+        return 360.0 - diff if diff > 180.0 else diff
+
+    def _compute_planet_radii(self, base_radius):
+        radii = {}
+        placed_angles = []
+        levels = [0.53, 0.64, 0.43]
+
+        for name, lon in self.planets.items():
+            level_idx = 0
+            for idx, r_mult in enumerate(levels):
+                conflict = False
+                for prev_lon, prev_idx in placed_angles:
+                    if prev_idx == idx and self._angular_diff(lon, prev_lon) < 12.0:
+                        conflict = True
+                        break
+                if not conflict:
+                    level_idx = idx
+                    break
+            radii[name] = base_radius * levels[level_idx]
+            placed_angles.append((lon, level_idx))
+        return radii
+
+    def _point_on_circle(self, cx, cy, radius, deg_lon):
+        rad = math.radians(180.0 - deg_lon)
+        x = cx + radius * math.cos(rad)
+        y = cy - radius * math.sin(rad)
+        return int(round(x)), int(round(y))
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -68,135 +108,152 @@ class ChartWidget(QWidget):
 
         w = self.width()
         h = self.height()
+        top_margin = 76
         cx = w // 2
-        cy = h // 2
-        radius = min(w, h) // 2 - 40
+        cy = top_margin + max(120, (h - top_margin - 24) // 2)
+        radius = max(80, min(w // 2 - 36, (h - top_margin - 24) // 2))
 
         if self.dark_mode:
             bg_color = QColor("#0f0f1a")
             text_color = QColor("#ffffff")
-            secondary_color = QColor("#aaaaaa")
-            border_color = QColor("#e0e0e0")
-            title_color = QColor("#ffffff")
-            card_bg = QColor("#2d2d44")
-            input_bg = QColor("#1a1a2e")
-            input_border = QColor("#444466")
-            button_bg = QColor("#16213e")
-            button_hover = QColor("#0f3460")
+            secondary_color = QColor("#b0b0c8")
+            deg_color = QColor("#e2e8f0")
+            border_color = QColor("#d8d8e8")
+            planet_fill = QColor("#2d2d44")
+            planet_border = QColor("#ffffff")
+            gold_color = QColor("#ffd700")
+            asc_color = QColor("#32cd32")
         else:
-            bg_color = QColor("#f0f0f0")
+            bg_color = QColor("#f4f4f8")
             text_color = QColor("#1a1a1a")
             secondary_color = QColor("#555555")
+            deg_color = QColor("#1e293b")
             border_color = QColor("#333333")
-            title_color = QColor("#000000")
-            card_bg = QColor("#ffffff")
-            input_bg = QColor("#ffffff")
-            input_border = QColor("#cccccc")
-            button_bg = QColor("#e0e0e0")
-            button_hover = QColor("#d0d0d0")
+            planet_fill = QColor("#ffffff")
+            planet_border = QColor("#222222")
+            gold_color = QColor("#b8860b")
+            asc_color = QColor("#15803d")
 
         painter.fillRect(self.rect(), bg_color)
 
+        # Círculo exterior e interior
         painter.setPen(QPen(border_color, 2))
         painter.drawEllipse(cx - radius, cy - radius, radius * 2, radius * 2)
 
+        inner_r = int(radius * 0.72)
+        painter.setPen(QPen(border_color, 1))
+        painter.drawEllipse(cx - inner_r, cy - inner_r, inner_r * 2, inner_r * 2)
+
+        # Divisiones de los 12 signos
         for i in range(12):
-            angle = i * 30.0
-            rad = math.radians(180 - angle)
-            x = cx + radius * math.cos(rad)
-            y = cy - radius * math.sin(rad)
-            painter.drawLine(cx, cy, int(x), int(y))
+            start_deg = i * 30.0
+            x1, y1 = self._point_on_circle(cx, cy, inner_r, start_deg)
+            x2, y2 = self._point_on_circle(cx, cy, radius, start_deg)
+            painter.setPen(QPen(border_color, 1))
+            painter.drawLine(x1, y1, x2, y2)
 
-            sign_rad = math.radians(180 - (angle + 15))
-            sx = cx + (radius * 0.82) * math.cos(sign_rad)
-            sy = cy - (radius * 0.82) * math.sin(sign_rad)
-            painter.setFont(QFont("Segoe UI Symbol", 14))
-            painter.setPen(QColor("#ffd700"))
-            painter.drawText(int(sx) - 20, int(sy) - 20, 40, 40, Qt.AlignmentFlag.AlignCenter, SIGN_SYMBOLS[i])
+            sx, sy = self._point_on_circle(cx, cy, radius * 0.80, start_deg + 15.0)
+            painter.setFont(QFont("Segoe UI Symbol", 13))
+            painter.setPen(gold_color)
+            painter.drawText(sx - 18, sy - 18, 36, 36, Qt.AlignmentFlag.AlignCenter, SIGN_SYMBOLS[i])
 
-            sign_rad_name = math.radians(180 - angle)
-            nx = cx + (radius * 0.92) * math.cos(sign_rad_name)
-            ny = cy - (radius * 0.92) * math.sin(sign_rad_name)
-            painter.setFont(QFont("Arial", 8))
+            nx, ny = self._point_on_circle(cx, cy, radius * 0.92, start_deg + 15.0)
+            painter.setFont(QFont("Arial", 7, QFont.Weight.Bold))
             painter.setPen(secondary_color)
-            painter.drawText(int(nx) - 20, int(ny) - 8, 40, 16, Qt.AlignmentFlag.AlignCenter, ZODIAC_SIGNS[i][:3].upper())
+            painter.drawText(nx - 22, ny - 8, 44, 16, Qt.AlignmentFlag.AlignCenter, ZODIAC_SIGNS[i][:3].upper())
 
-        painter.setPen(QPen(QColor("#ffd700"), 1, Qt.PenStyle.DashLine))
-        for i, house in enumerate(self.houses):
-            rad = math.radians(180 - house)
-            x = cx + radius * math.cos(rad)
-            y = cy - radius * math.sin(rad)
-            painter.drawLine(cx, cy, int(x), int(y))
+        # Cúspides de casas
+        for i, house_lon in enumerate(self.houses):
+            hx1, hy1 = self._point_on_circle(cx, cy, radius * 0.25, house_lon)
+            hx2, hy2 = self._point_on_circle(cx, cy, inner_r, house_lon)
+            painter.setPen(QPen(gold_color, 1, Qt.PenStyle.DashLine))
+            painter.drawLine(hx1, hy1, hx2, hy2)
 
-            h_rad = math.radians(180 - house)
-            hx = cx + (radius * 0.35) * math.cos(h_rad)
-            hy = cy - (radius * 0.35) * math.sin(h_rad)
+            num_x, num_y = self._point_on_circle(cx, cy, radius * 0.32, (house_lon + 15.0) % 360.0)
             painter.setFont(QFont("Arial", 8))
-            painter.setPen(QColor("#ffd700"))
-            painter.drawText(int(hx) - 8, int(hy) - 8, 16, 16, Qt.AlignmentFlag.AlignCenter, str(i + 1))
+            painter.setPen(gold_color)
+            painter.drawText(num_x - 10, num_y - 10, 20, 20, Qt.AlignmentFlag.AlignCenter, str(i + 1))
 
-        for p1_name, p2_name, angle, name, color in self.aspects:
-            p1 = self.planets[p1_name]
-            p2 = self.planets[p2_name]
-            r1 = radius * 0.45
-            rad1 = math.radians(180 - p1)
-            x1 = cx + r1 * math.cos(rad1)
-            y1 = cy - r1 * math.sin(rad1)
+        # Líneas de aspectos
+        aspect_r = radius * 0.36
+        for p1_name, p2_name, _angle, _aspect_name, color in self.aspects:
+            if p1_name not in self.planets or p2_name not in self.planets:
+                continue
+            ax1, ay1 = self._point_on_circle(cx, cy, aspect_r, self.planets[p1_name])
+            ax2, ay2 = self._point_on_circle(cx, cy, aspect_r, self.planets[p2_name])
+            pen = QPen(color, 1, Qt.PenStyle.DashLine)
+            pen.setWidthF(1.2)
+            painter.setPen(pen)
+            painter.drawLine(ax1, ay1, ax2, ay2)
 
-            rad2 = math.radians(180 - p2)
-            x2 = cx + r1 * math.cos(rad2)
-            y2 = cy - r1 * math.sin(rad2)
+        # Planetas y grados dentro del signo
+        planet_radii = self._compute_planet_radii(radius)
+        placed_deg_labels = []
 
-            painter.setPen(QPen(color, 1, Qt.PenStyle.DashLine))
-            painter.drawLine(int(x1), int(y1), int(x2), int(y2))
+        for name in PLANET_NAMES:
+            if name not in self.planets:
+                continue
+            lon = self.planets[name]
+            pr = planet_radii.get(name, radius * 0.54)
+            px, py = self._point_on_circle(cx, cy, pr, lon)
 
-        r_planet = radius * 0.55
-        planet_positions = []
-        for name, pos in self.planets.items():
-            rad = math.radians(180 - pos)
-            x = cx + r_planet * math.cos(rad)
-            y = cy - r_planet * math.sin(rad)
-            planet_positions.append((name, x, y, pos))
+            painter.setPen(QPen(planet_border, 1.5))
+            painter.setBrush(planet_fill)
+            painter.drawEllipse(px - 11, py - 11, 22, 22)
 
-            painter.setPen(QPen(QColor("#ffffff"), 2))
-            painter.setBrush(QColor("#2d2d44"))
-            painter.drawEllipse(int(x) - 12, int(y) - 12, 24, 24)
-
-            painter.setFont(QFont("Segoe UI Symbol", 12))
-            painter.setPen(QColor("#ffd700"))
+            painter.setFont(QFont("Segoe UI Symbol", 11))
+            painter.setPen(gold_color)
             symbol = PLANET_SYMBOLS.get(name, name[:2])
-            painter.drawText(int(x) - 12, int(y) - 12, 24, 24, Qt.AlignmentFlag.AlignCenter, symbol)
+            painter.drawText(px - 11, py - 11, 22, 22, Qt.AlignmentFlag.AlignCenter, symbol)
 
-        asc_rad = math.radians(180 - self.ascendant)
-        asc_x = cx + radius * math.cos(asc_rad)
-        asc_y = cy - radius * math.sin(asc_rad)
-        painter.setPen(QPen(QColor("#00ff00"), 2))
-        painter.setBrush(QColor("#00ff00"))
-        painter.drawEllipse(int(asc_x) - 5, int(asc_y) - 5, 10, 10)
-        painter.setFont(QFont("Arial", 9))
-        painter.setPen(QColor("#00ff00"))
-        painter.drawText(int(asc_x) + 8, int(asc_y) + 4, "ASC")
+            # Etiqueta del grado dentro del signo (ej: 20.4°)
+            _sign, _sym, deg = get_sign_and_degree(lon)
+            deg_text = f"{deg:.1f}°"
 
-        painter.setPen(title_color)
-        painter.setFont(QFont("Arial", 16, QFont.Weight.Bold))
-        painter.drawText(self.rect().adjusted(0, 5, 0, 0), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter, "Carta Astral")
+            # Pequeño ajuste radial si otra etiqueta de grado está muy cerca en ángulo
+            label_offset_r = 17.0
+            for prev_lon, prev_off in placed_deg_labels:
+                if self._angular_diff(lon, prev_lon) < 10.0 and abs(label_offset_r - prev_off) < 10.0:
+                    label_offset_r += 11.0
+            placed_deg_labels.append((lon, label_offset_r))
 
+            lx, ly = self._point_on_circle(cx, cy, pr + label_offset_r, lon)
+            painter.setFont(QFont("Arial", 7, QFont.Weight.Bold))
+            painter.setPen(deg_color)
+            painter.drawText(lx - 18, ly - 7, 36, 14, Qt.AlignmentFlag.AlignCenter, deg_text)
+
+        # Marcador de Ascendente
+        asc_x, asc_y = self._point_on_circle(cx, cy, radius, self.ascendant)
+        painter.setPen(QPen(asc_color, 2))
+        painter.setBrush(asc_color)
+        painter.drawEllipse(asc_x - 5, asc_y - 5, 10, 10)
+
+        label_x = min(w - 42, max(8, asc_x + 8))
+        label_y = min(h - 16, max(16, asc_y + 4))
+        painter.setFont(QFont("Arial", 8, QFont.Weight.Bold))
+        painter.setPen(asc_color)
+        painter.drawText(label_x, label_y, "ASC")
+
+        # Encabezados superiores
+        painter.setPen(text_color)
+        painter.setFont(QFont("Arial", 14, QFont.Weight.Bold))
+        painter.drawText(10, 6, w - 20, 22, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter, "Carta Astral")
+
+        left_y = 26
         if self.person_name:
             painter.setPen(text_color)
-            painter.setFont(QFont("Arial", 10))
-            painter.drawText(self.rect().adjusted(10, 25, 0, 0), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft, self.person_name)
+            painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
+            painter.drawText(12, left_y, self.person_name)
+            left_y += 15
 
-        info_text = ""
-        if self.person_date:
-            info_text += self.person_date
-        if self.person_time:
-            info_text += (" " if info_text else "") + self.person_time
-        if info_text:
+        dt_line = " ".join(part for part in (self.person_date, self.person_time) if part)
+        if dt_line:
             painter.setPen(secondary_color)
             painter.setFont(QFont("Arial", 9))
-            painter.drawText(self.rect().adjusted(10, 40, 0, 0), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft, info_text)
+            painter.drawText(12, left_y, dt_line)
+            left_y += 14
 
         if self.person_place:
             painter.setPen(secondary_color)
             painter.setFont(QFont("Arial", 9))
-            painter.drawText(self.rect().adjusted(10, 55, 0, 0), Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft, self.person_place)
+            painter.drawText(12, left_y, self.person_place)

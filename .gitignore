@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 *.pdf
 .astral_chart_state.json
+main_bak.py

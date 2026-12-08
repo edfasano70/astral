@@ -25,26 +25,21 @@ PLANET_NAMES_ES = {
 
 
 def get_planet_position(planet_name, observer):
-    planet = getattr(ephem, planet_name)()
-    planet.compute(observer)
-    return float(planet.hlong) * 180.0 / math.pi
+    body = getattr(ephem, planet_name)()
+    body.compute(observer)
+    ecl = ephem.Ecliptic(body)
+    return math.degrees(float(ecl.lon)) % 360.0
 
 
 def calculate_ascendant(observer):
-    st = observer.sidereal_time()
-    lst = float(st)
+    # En pyephem, observer.sidereal_time() ya está en radianes (RAMC)
+    ramc_rad = float(observer.sidereal_time())
+    lat_rad = float(observer.lat)
+    eps_rad = math.radians(23.4392911)
 
-    lat = float(observer.lat)
-    eps = 23.4392911
-
-    lst_rad = math.radians(lst * 15.0)
-    lat_rad = math.radians(lat)
-
-    asc_rad = math.atan2(
-        -math.cos(lst_rad),
-        math.sin(lst_rad) * math.cos(math.radians(eps)) + math.tan(lat_rad) * math.sin(math.radians(eps))
-    )
-    return math.degrees(asc_rad) % 360.0
+    y = -math.cos(ramc_rad)
+    x = math.sin(ramc_rad) * math.cos(eps_rad) + math.tan(lat_rad) * math.sin(eps_rad)
+    return math.degrees(math.atan2(y, x)) % 360.0
 
 
 def calculate_chart(year, month, day, hour, minute, utc_offset, lat, lon):
